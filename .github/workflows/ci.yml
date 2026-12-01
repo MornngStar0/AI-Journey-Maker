@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ajm_user
+          POSTGRES_PASSWORD: ajm_test_password
+          POSTGRES_DB: ai_journey_maker_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install API dependencies
+        run: pip install -r services/api/requirements.txt
+      - name: Lint with Ruff
+        run: ruff check services/api services/worker
+      - name: Run Alembic migrations
+        env:
+          DATABASE_URL: postgresql+psycopg://ajm_user:ajm_test_password@localhost:5432/ai_journey_maker_test
+        run: cd services/api && alembic upgrade head
+      - name: Run backend test suite
+        env:
+          DATABASE_URL: postgresql+psycopg://ajm_user:ajm_test_password@localhost:5432/ai_journey_maker_test
+          CELERY_TASK_ALWAYS_EAGER: "true"
+          AI_PROVIDER: local_dev
+        run: pytest services/api/tests services/worker/tests tests/ai_eval
+
+  web-and-extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test & Build Browser Extension
+        run: |
+          cd apps/browser-extension
+          npm ci || npm install
+          npm test
+          npm run build
+      - name: Lint, Test & Build Web App
+        run: |
+          cd apps/web
+          npm ci || npm install
+          npm run lint
+          npm run test
+          npm run build

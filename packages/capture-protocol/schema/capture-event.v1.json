@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aijourneymaker.dev/schemas/capture-event-v1.json",
+  "title": "CaptureEventEnvelopeV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "session_id",
+    "source_id",
+    "platform",
+    "event_type",
+    "sequence_number",
+    "occurred_at",
+    "relative_time_ms",
+    "action",
+    "redaction",
+    "payload"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "session_id": { "type": "string", "format": "uuid" },
+    "source_id": { "type": "string", "format": "uuid" },
+    "platform": {
+      "type": "string",
+      "enum": ["web", "desktop", "android", "ios", "meeting"]
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "navigation",
+        "click",
+        "input",
+        "selection",
+        "scroll",
+        "form_submit",
+        "screen_change",
+        "window_change",
+        "app_change",
+        "screenshot",
+        "custom"
+      ]
+    },
+    "sequence_number": { "type": "integer", "minimum": 0 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "relative_time_ms": { "type": "integer", "minimum": 0 },
+    "page_url": { "type": ["string", "null"], "maxLength": 2048 },
+    "page_title": { "type": ["string", "null"], "maxLength": 512 },
+    "element": {
+      "type": ["object", "null"],
+      "properties": {
+        "label": { "type": ["string", "null"], "maxLength": 512 },
+        "role": { "type": ["string", "null"], "maxLength": 128 },
+        "accessible_name": { "type": ["string", "null"], "maxLength": 512 },
+        "selector_hint": { "type": ["string", "null"], "maxLength": 512 },
+        "tag_name": { "type": ["string", "null"], "maxLength": 64 }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["type", "description"],
+      "properties": {
+        "type": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 1024 }
+      }
+    },
+    "screenshot_ref": { "type": ["string", "null"], "maxLength": 256 },
+    "redaction": {
+      "type": "object",
+      "required": ["applied", "rules"],
+      "properties": {
+        "applied": { "type": "boolean" },
+        "rules": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 64 },
+          "maxItems": 32
+        }
+      }
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}
