@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "AI Journey Maker Capture",
+  "version": "1.0.0",
+  "description": "Capture user-authorized application workflows, accessible UI labels, and screenshots for AI Journey Maker.",
+  "permissions": ["activeTab", "storage", "alarms", "tabs", "scripting"],
+  "host_permissions": ["http://localhost:8000/*", "https://*/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AI Journey Maker Capture"
+  },
+  "background": {
+    "service_worker": "dist/background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["dist/content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
