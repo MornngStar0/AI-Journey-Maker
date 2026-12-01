@@ -1,8 +1,11 @@
 import base64
 import hashlib
+import io
+import json
+import zipfile
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -14,6 +17,7 @@ from app.models.capture import (
     CaptureEvent,
     CaptureSession,
     CaptureSource,
+    MediaAsset,
     Project,
     Screenshot,
     TranscriptSegment,
@@ -513,3 +517,144 @@ def list_session_transcript(
         }
         for t in rows
     ]
+
+
+@router.get("/{session_id}/assets")
+def list_session_assets(
+    session_id: UUID,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    sess = db.execute(
+        select(CaptureSession).where(
+            CaptureSession.id == session_id, CaptureSession.organization_id == ctx.organization_id
+        )
+    ).scalar_one_or_none()
+    if not sess:
+        raise AppError("NOT_FOUND", "Capture session not found.", status.HTTP_404_NOT_FOUND)
+
+    assets = (
+        db.execute(
+            select(MediaAsset)
+            .where(MediaAsset.session_id == session_id, MediaAsset.organization_id == ctx.organization_id)
+            .order_by(MediaAsset.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    settings = get_settings()
+    storage = get_storage_backend()
+    return [
+        {
+            "id": str(a.id),
+            "asset_type": a.asset_type,
+            "original_filename": a.original_filename,
+            "mime_type": a.mime_type,
+            "file_size_bytes": a.file_size_bytes,
+            "upload_status": a.upload_status,
+            "download_url": (
+                storage.generate_presigned_download_url(a.storage_key, str(a.id), settings.SIGNED_URL_EXPIRE_SECONDS)
+                if a.upload_status == "ready"
+                else None
+            ),
+            "created_at": a.created_at.isoformat(),
+        }
+        for a in assets
+    ]
+
+
+@router.get("/{session_id}/bundle")
+def download_session_bundle(
+    session_id: UUID,
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+) -> Response:
+    sess = db.execute(
+        select(CaptureSession).where(
+            CaptureSession.id == session_id, CaptureSession.organization_id == ctx.organization_id
+        )
+    ).scalar_one_or_none()
+    if not sess:
+        raise AppError("NOT_FOUND", "Capture session not found.", status.HTTP_404_NOT_FOUND)
+
+    events = (
+        db.execute(
+            select(CaptureEvent)
+            .where(CaptureEvent.session_id == session_id, CaptureEvent.organization_id == ctx.organization_id)
+            .order_by(CaptureEvent.sequence_number.asc())
+        )
+        .scalars()
+        .all()
+    )
+    transcripts = (
+        db.execute(
+            select(TranscriptSegment)
+            .where(
+                TranscriptSegment.session_id == session_id,
+                TranscriptSegment.organization_id == ctx.organization_id,
+            )
+            .order_by(TranscriptSegment.start_ms.asc())
+        )
+        .scalars()
+        .all()
+    )
+    shots = (
+        db.execute(
+            select(Screenshot)
+            .where(Screenshot.session_id == session_id, Screenshot.organization_id == ctx.organization_id)
+            .order_by(Screenshot.relative_time_ms.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+    storage = get_storage_backend()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "session.json",
+            json.dumps(
+                {
+                    "id": str(sess.id),
+                    "title": sess.title,
+                    "status": sess.status,
+                    "created_at": sess.created_at.isoformat(),
+                },
+                indent=2,
+            ),
+        )
+        zf.writestr(
+            "events.json",
+            json.dumps(
+                [
+                    {
+                        "event_id": str(e.event_id),
+                        "platform": e.platform,
+                        "event_type": e.event_type,
+                        "sequence_number": e.sequence_number,
+                        "relative_time_ms": e.relative_time_ms,
+                        "normalized_time_ms": e.normalized_time_ms,
+                        "page_url": e.page_url,
+                        "page_title": e.page_title,
+                        "element": e.element_json,
+                        "action": e.action_json,
+                    }
+                    for e in events
+                ],
+                indent=2,
+            ),
+        )
+        transcript_lines = [
+            f"[{t.start_ms}ms - {t.end_ms}ms] {t.speaker_label or 'Speaker'}: {t.text}"
+            for t in transcripts
+        ]
+        zf.writestr("transcript.txt", "\n".join(transcript_lines))
+        for idx, shot in enumerate(shots, start=1):
+            if storage.exists(shot.storage_key):
+                zf.writestr(f"screenshots/shot_{idx:03d}_{shot.relative_time_ms}ms.png", storage.get_bytes(shot.storage_key))
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="session-{sess.id}-bundle.zip"'},
+    )

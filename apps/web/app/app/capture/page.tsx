@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Play, Radio, Square, Upload } from "lucide-react";
+import { Download, Play, Radio, Upload } from "lucide-react";
 import { useApp } from "@/components/providers";
 import {
   Button,
@@ -14,7 +14,7 @@ import {
   StatusBadge,
   Textarea,
 } from "@/components/ui/primitives";
-import { apiFetch, API_BASE_URL, ApiError, type ProjectDTO } from "@/lib/api";
+import { apiFetch, API_BASE_URL, ApiError, getStoredToken, type ProjectDTO } from "@/lib/api";
 
 interface CaptureSessionDTO {
   id: string;
@@ -58,6 +58,34 @@ export default function CaptureCenterPage() {
 
   const selectedProject = projectsData?.items.find((p) => p.id === (projectId || projectsData.items[0]?.id));
   const activeSession = sessions?.find((s) => s.id === (selectedSessionId || sessions[0]?.id));
+
+  const { data: sessionAssets } = useQuery({
+    queryKey: ["session-assets", activeSession?.id, activeOrgId],
+    queryFn: () =>
+      apiFetch<
+        { id: string; original_filename: string; asset_type: string; file_size_bytes: number; download_url: string | null }[]
+      >(`/sessions/${activeSession!.id}/assets`),
+    enabled: Boolean(activeSession?.id && activeOrgId),
+  });
+
+  const downloadBundle = async (sessionId: string) => {
+    const token = getStoredToken();
+    const resp = await fetch(`${API_BASE_URL}/sessions/${sessionId}/bundle`, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(activeOrgId ? { "X-Organization-Id": activeOrgId } : {}),
+      },
+      credentials: "include",
+    });
+    if (!resp.ok) return;
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `session-${sessionId}-bundle.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const createSession = useMutation({
     mutationFn: () => {
@@ -291,12 +319,42 @@ export default function CaptureCenterPage() {
               ))}
             </div>
 
-            <div className="border-t border-border pt-3 flex gap-2">
-              <Input value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder="Interaction description" />
-              <Button variant="secondary" size="sm" onClick={() => ingestSampleEvent.mutate()}>
-                Record Event
+            <div className="border-t border-border pt-3 flex flex-wrap gap-2 justify-between items-center">
+              <div className="flex gap-2 flex-1">
+                <Input value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder="Interaction description" />
+                <Button variant="secondary" size="sm" onClick={() => ingestSampleEvent.mutate()}>
+                  Record Event
+                </Button>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => void downloadBundle(activeSession.id)}>
+                <Download className="h-3.5 w-3.5" />
+                Download Session ZIP
               </Button>
             </div>
+            {sessionAssets && sessionAssets.length > 0 && (
+              <div className="border-t border-border pt-3 space-y-1.5 text-xs">
+                <div className="font-semibold text-muted">Uploaded Media Assets</div>
+                {sessionAssets.map((a) => (
+                  <div key={a.id} className="flex items-center justify-between rounded border border-border px-2.5 py-1.5">
+                    <span>{a.original_filename} ({a.asset_type})</span>
+                    {a.download_url && (
+                      <a
+                        href={
+                          a.download_url.startsWith("http")
+                            ? a.download_url
+                            : `${API_BASE_URL.replace(/\/api\/v1$/, "")}${a.download_url}`
+                        }
+                        download={a.original_filename}
+                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline font-medium"
+                      >
+                        <Download className="h-3 w-3" />
+                        Download
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
 
           <Card className="p-5 space-y-4">

@@ -29,7 +29,7 @@ const NAV_ITEMS = [
   { href: "/app/processing", label: "Processing", icon: Activity },
   { href: "/app/workflows", label: "Workflows", icon: GitBranch },
   { href: "/app/reviews", label: "Review Queue", icon: CheckSquare },
-  { href: "/app/exports", label: "Exports", icon: Download },
+  { href: "/app/exports", label: "Downloads & Exports", icon: Download },
   { href: "/app/search", label: "Search", icon: Search },
   { href: "/app/admin", label: "Org Admin", icon: Settings },
 ];

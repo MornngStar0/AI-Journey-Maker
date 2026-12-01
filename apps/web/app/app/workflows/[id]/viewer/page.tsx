@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, FileCheck2 } from "lucide-react";
 import { useApp } from "@/components/providers";
-import { Button, Card, ErrorBanner, StatusBadge, Textarea } from "@/components/ui/primitives";
+import { Button, Card, ErrorBanner, Select, StatusBadge, Textarea } from "@/components/ui/primitives";
 import { apiFetch, ApiError } from "@/lib/api";
 
 interface StepDTO {
@@ -48,6 +48,7 @@ export default function QAViewerPage() {
   const qc = useQueryClient();
 
   const [stepIdx, setStepIdx] = useState(0);
+  const [exportFormat, setExportFormat] = useState<"pdf" | "csv" | "markdown" | "json">("pdf");
   const [issueBody, setIssueBody] = useState("");
   const [issueSent, setIssueSent] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -68,10 +69,10 @@ export default function QAViewerPage() {
     mutationFn: () =>
       apiFetch(`/versions/${version!.id}/exports`, {
         method: "POST",
-        body: JSON.stringify({ format: "pdf" }),
+        body: JSON.stringify({ format: exportFormat }),
       }),
     onSuccess: () => router.push("/app/exports"),
-    onError: (e) => setErr(e instanceof ApiError ? e.message : "Failed to start PDF export"),
+    onError: (e) => setErr(e instanceof ApiError ? e.message : "Failed to start export"),
   });
 
   const reportIssue = useMutation({
@@ -116,10 +117,22 @@ export default function QAViewerPage() {
           </div>
           <p className="mt-1 text-sm text-muted">{workflow.module} — {workflow.summary}</p>
         </div>
-        <Button onClick={() => exportPdf.mutate()} disabled={exportPdf.isPending}>
-          <Download className="h-4 w-4" />
-          Export PDF
-        </Button>
+        <div className="flex items-center gap-2">
+          <Select
+            className="w-36"
+            value={exportFormat}
+            onChange={(e) => setExportFormat(e.target.value as "pdf" | "csv" | "markdown" | "json")}
+          >
+            <option value="pdf">PDF</option>
+            <option value="csv">CSV</option>
+            <option value="markdown">Markdown</option>
+            <option value="json">JSON</option>
+          </Select>
+          <Button onClick={() => exportPdf.mutate()} disabled={exportPdf.isPending}>
+            <Download className="h-4 w-4" />
+            Export {exportFormat.toUpperCase()}
+          </Button>
+        </div>
       </div>
 
       {err && <ErrorBanner message={err} />}

@@ -1,5 +1,8 @@
 import base64
+import csv
 import html
+import io
+import json
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -212,6 +215,148 @@ def build_workflow_html(db: Session, version: WorkflowVersion) -> str:
 </html>"""
 
 
+def build_workflow_json_bytes(db: Session, version: WorkflowVersion) -> bytes:
+    workflow = db.execute(select(Workflow).where(Workflow.id == version.workflow_id)).scalar_one()
+    steps = (
+        db.execute(
+            select(WorkflowStep)
+            .where(WorkflowStep.version_id == version.id)
+            .order_by(WorkflowStep.sequence_number.asc())
+        )
+        .scalars()
+        .all()
+    )
+    edges = db.execute(select(WorkflowEdge).where(WorkflowEdge.version_id == version.id)).scalars().all()
+    evidence_rows = db.execute(select(EvidenceLink).where(EvidenceLink.version_id == version.id)).scalars().all()
+    ev_by_step: dict[UUID, list[str]] = {}
+    for ev in evidence_rows:
+        ev_by_step.setdefault(ev.step_id, []).append(f"{ev.evidence_type}:{ev.target_id or ev.id}")
+    step_key_map = {s.id: s.step_key for s in steps}
+
+    doc = {
+        "schema_version": version.schema_version,
+        "journey_name": workflow.name,
+        "module": workflow.module,
+        "summary": workflow.summary,
+        "version_number": version.version_number,
+        "status": version.status,
+        "steps": [
+            {
+                "step_key": s.step_key,
+                "sequence_number": s.sequence_number,
+                "node_type": s.node_type,
+                "title": s.title,
+                "actor": s.actor,
+                "action": s.action,
+                "observed_result": s.observed_result,
+                "expected_result": s.expected_result,
+                "business_rules": s.business_rules or [],
+                "preconditions": s.preconditions or [],
+                "postconditions": s.postconditions or [],
+                "evidence_refs": ev_by_step.get(s.id, []),
+                "unknowns": s.unknowns or [],
+                "confidence": s.confidence,
+                "review_status": s.review_status,
+            }
+            for s in steps
+        ],
+        "edges": [
+            {
+                "source_step_key": step_key_map.get(e.source_step_id, str(e.source_step_id)),
+                "target_step_key": step_key_map.get(e.target_step_id, str(e.target_step_id)),
+                "edge_type": e.edge_type,
+                "label": e.label,
+                "condition_expression": e.condition_expression,
+            }
+            for e in edges
+        ],
+    }
+    return json.dumps(doc, indent=2, ensure_ascii=False).encode("utf-8")
+
+
+def build_workflow_markdown_bytes(db: Session, version: WorkflowVersion) -> bytes:
+    workflow = db.execute(select(Workflow).where(Workflow.id == version.workflow_id)).scalar_one()
+    steps = (
+        db.execute(
+            select(WorkflowStep)
+            .where(WorkflowStep.version_id == version.id)
+            .order_by(WorkflowStep.sequence_number.asc())
+        )
+        .scalars()
+        .all()
+    )
+    lines = [
+        f"# {workflow.name} (v{version.version_number} — {version.status})",
+        "",
+        f"- **Module:** {workflow.module}",
+        f"- **Summary:** {workflow.summary or 'Application Workflow Documentation'}",
+        "",
+        "## Steps",
+        "",
+    ]
+    for s in steps:
+        lines.extend(
+            [
+                f"### {s.sequence_number}. {s.title} (`{s.node_type}`)",
+                f"- **Actor:** {s.actor or 'Unspecified'}",
+                f"- **Action:** {s.action}",
+                f"- **Observed Result:** {s.observed_result or 'Not recorded'}",
+                f"- **Expected Result:** {s.expected_result or 'Unknown / Not explicitly specified'}",
+                f"- **Business Rules:** {', '.join(s.business_rules) if s.business_rules else 'None'}",
+                "",
+            ]
+        )
+    return "\n".join(lines).encode("utf-8")
+
+
+def build_workflow_csv_bytes(db: Session, version: WorkflowVersion) -> bytes:
+    steps = (
+        db.execute(
+            select(WorkflowStep)
+            .where(WorkflowStep.version_id == version.id)
+            .order_by(WorkflowStep.sequence_number.asc())
+        )
+        .scalars()
+        .all()
+    )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "Sequence",
+            "Step Key",
+            "Node Type",
+            "Title",
+            "Actor",
+            "Action",
+            "Observed Result",
+            "Expected Result",
+            "Business Rules",
+            "Preconditions",
+            "Postconditions",
+            "Review Status",
+        ]
+    )
+    for s in steps:
+        writer.writerow(
+            [
+                s.sequence_number,
+                s.step_key,
+                s.node_type,
+                s.title,
+                s.actor or "",
+                s.action,
+                s.observed_result or "",
+                s.expected_result or "",
+                " | ".join(s.business_rules or []),
+                " | ".join(s.preconditions or []),
+                " | ".join(s.postconditions or []),
+                s.review_status,
+            ]
+        )
+    return buf.getvalue().encode("utf-8")
+
+
 def execute_pdf_export(db: Session, export_id: UUID) -> Export:
     set_rls_org_context(db, None, bypass=True)
     export = db.execute(select(Export).where(Export.id == export_id)).scalar_one()
@@ -223,21 +368,33 @@ def execute_pdf_export(db: Session, export_id: UUID) -> Export:
 
         version = db.execute(select(WorkflowVersion).where(WorkflowVersion.id == export.version_id)).scalar_one()
         workflow = db.execute(select(Workflow).where(Workflow.id == version.workflow_id)).scalar_one()
-        html_doc = build_workflow_html(db, version)
 
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            page = browser.new_page()
-            page.set_content(html_doc, wait_until="load")
-            pdf_bytes = page.pdf(
-                format="A4",
-                print_background=True,
-                display_header_footer=True,
-                header_template=f'<div style="font-size:9px;color:#64748B;width:100%;padding:0 24px;">{html.escape(workflow.name)} — v{version.version_number}</div>',
-                footer_template='<div style="font-size:9px;color:#64748B;width:100%;padding:0 24px;text-align:right;">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
-                margin={"top": "48px", "bottom": "48px", "left": "28px", "right": "28px"},
-            )
-            browser.close()
+        fmt = (export.format or "pdf").lower()
+        if fmt == "json":
+            out_bytes = build_workflow_json_bytes(db, version)
+            ext, mime = "json", "application/json"
+        elif fmt == "markdown":
+            out_bytes = build_workflow_markdown_bytes(db, version)
+            ext, mime = "md", "text/markdown; charset=utf-8"
+        elif fmt == "csv":
+            out_bytes = build_workflow_csv_bytes(db, version)
+            ext, mime = "csv", "text/csv; charset=utf-8"
+        else:
+            html_doc = build_workflow_html(db, version)
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                page = browser.new_page()
+                page.set_content(html_doc, wait_until="load")
+                out_bytes = page.pdf(
+                    format="A4",
+                    print_background=True,
+                    display_header_footer=True,
+                    header_template=f'<div style="font-size:9px;color:#64748B;width:100%;padding:0 24px;">{html.escape(workflow.name)} — v{version.version_number}</div>',
+                    footer_template='<div style="font-size:9px;color:#64748B;width:100%;padding:0 24px;text-align:right;">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+                    margin={"top": "48px", "bottom": "48px", "left": "28px", "right": "28px"},
+                )
+                browser.close()
+            ext, mime = "pdf", "application/pdf"
 
         key = build_storage_key(
             organization_id=str(export.organization_id),
@@ -245,13 +402,13 @@ def execute_pdf_export(db: Session, export_id: UUID) -> Export:
             session_id=str(workflow.id),
             asset_type="exports",
             asset_id=str(export.id),
-            filename=f"journey-v{version.version_number}.pdf",
+            filename=f"journey-v{version.version_number}.{ext}",
         )
         storage = get_storage_backend()
-        storage.put_bytes(key, pdf_bytes, "application/pdf")
+        storage.put_bytes(key, out_bytes, mime)
 
         export.storage_key = key
-        export.file_size_bytes = len(pdf_bytes)
+        export.file_size_bytes = len(out_bytes)
         export.status = "completed"
         export.completed_at = utcnow()
         export.error_message = None
