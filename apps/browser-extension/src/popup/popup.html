@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI Journey Maker Capture</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; width: 350px; padding: 14px; margin: 0; color: #0f172a; background: #ffffff; }
+    h1 { font-size: 15px; margin: 0 0 10px 0; display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #e2e8f0; color: #334155; font-weight: 600; }
+    .badge.active { background: #dc2626; color: #ffffff; }
+    .status-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-size: 11px; }
+    .status-text { color: #334155; font-weight: 500; }
+    .link-btn { background: none; border: none; color: #4f46e5; font-weight: 600; font-size: 11px; cursor: pointer; padding: 2px 4px; flex: 0 0 auto; }
+    label { display: block; font-size: 11px; font-weight: 600; margin-top: 10px; color: #475569; }
+    input[type="text"], input[type="password"], select { width: 100%; box-sizing: border-box; padding: 7px 9px; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; background: #ffffff; }
+    .checkbox-row { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 11px; color: #334155; }
+    .row { display: flex; gap: 8px; margin-top: 12px; }
+    button.action { flex: 1; padding: 9px 10px; border: none; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; }
+    button.primary { background: #4f46e5; color: #ffffff; }
+    button.danger { background: #dc2626; color: #ffffff; }
+    button.secondary { background: #f1f5f9; color: #0f172a; border: 1px solid #cbd5e1; }
+    details { margin-top: 12px; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+    summary { font-size: 11px; font-weight: 600; color: #64748b; cursor: pointer; user-select: none; }
+    #status-msg { font-size: 11px; margin-top: 10px; color: #334155; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <h1>
+    AI Journey Maker
+    <span id="rec-badge" class="badge">Idle</span>
+  </h1>
+
+  <div class="status-card">
+    <span id="auth-status" class="status-text">Checking session auth...</span>
+    <button id="btn-sync" class="link-btn" type="button">Auto-Sync</button>
+  </div>
+
+  <label>Active Sessions</label>
+  <select id="session-select">
+    <option value="">Syncing sessions...</option>
+  </select>
+
+  <label>Capture Session ID (just paste &amp; click Start)</label>
+  <input id="session-id" type="text" placeholder="Paste Capture Session ID" />
+
+  <label>Capture Source</label>
+  <select id="source-platform">
+    <option value="web">Web Browser (DOM Clicks + Screenshots)</option>
+    <option value="meeting">Virtual Meeting Tab (Live Demo Source)</option>
+  </select>
+
+  <label class="checkbox-row">
+    <input id="chk-screenshots" type="checkbox" checked />
+    Capture screenshots on click &amp; navigation
+  </label>
+
+  <div class="row">
+    <button id="btn-start" class="action primary">Start Capture</button>
+    <button id="btn-stop" class="action danger">Stop</button>
+  </div>
+  <div class="row">
+    <button id="btn-flush" class="action secondary">Flush Queue (<span id="queue-count">0</span>)</button>
+  </div>
+
+  <div id="status-msg"></div>
+
+  <details>
+    <summary>Advanced Settings (Auto-Fetched)</summary>
+    <label>API Base URL</label>
+    <input id="api-url" type="text" value="http://localhost:8000/api/v1" />
+
+    <label>Access Token (Auto-Synced / Optional)</label>
+    <input id="access-token" type="password" placeholder="Auto-fetched from browser session" />
+
+    <label>Organization ID (Auto-Synced / Optional)</label>
+    <input id="org-id" type="text" placeholder="Auto-resolved from Session ID" />
+
+    <label>Excluded Domains (comma separated)</label>
+    <input id="excluded-domains" type="text" value="accounts.google.com,login.microsoftonline.com" />
+  </details>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
