@@ -1,0 +1,78 @@
+[
+  {
+    "session_title": "Leave Request Approval Flow",
+    "expected_step_keywords": ["Apply Leave", "Select Leave Type", "Submit Leave Request"],
+    "expected_min_steps": 4,
+    "evidence_windows": [
+      {
+        "window_start_ms": 0,
+        "window_end_ms": 10000,
+        "events": [
+          {
+            "id": "11111111-1111-1111-1111-111111111101",
+            "event_type": "click",
+            "page_url": "https://hr.example.com/leave",
+            "page_title": "Leave Portal",
+            "element": {"label": "Apply Leave", "role": "button", "accessible_name": "Apply Leave"},
+            "action": {"type": "click", "description": "User clicked Apply Leave"},
+            "payload": {},
+            "time_ms": 1000
+          }
+        ],
+        "transcripts": [
+          {
+            "id": "22222222-2222-2222-2222-222222222201",
+            "speaker_label": "BA",
+            "text": "First the employee clicks Apply Leave on the Leave Portal.",
+            "start_ms": 500,
+            "end_ms": 4000
+          }
+        ],
+        "screenshots": [
+          {
+            "id": "33333333-3333-3333-3333-333333333301",
+            "ocr_text": "Leave Portal\nApply Leave",
+            "summary": "Leave Portal screen",
+            "time_ms": 1200
+          }
+        ]
+      },
+      {
+        "window_start_ms": 10000,
+        "window_end_ms": 20000,
+        "events": [
+          {
+            "id": "11111111-1111-1111-1111-111111111102",
+            "event_type": "selection",
+            "page_url": "https://hr.example.com/leave/new",
+            "page_title": "Leave Form",
+            "element": {"label": "Select Leave Type", "role": "combobox", "accessible_name": "Select Leave Type"},
+            "action": {"type": "selection", "description": "Selected Annual Leave"},
+            "payload": {},
+            "time_ms": 11000
+          },
+          {
+            "id": "11111111-1111-1111-1111-111111111103",
+            "event_type": "form_submit",
+            "page_url": "https://hr.example.com/leave/new",
+            "page_title": "Leave Form",
+            "element": {"label": "Submit Leave Request", "role": "button", "accessible_name": "Submit Leave Request"},
+            "action": {"type": "form_submit", "description": "Submitted Leave Request"},
+            "payload": {},
+            "time_ms": 15000
+          }
+        ],
+        "transcripts": [
+          {
+            "id": "22222222-2222-2222-2222-222222222202",
+            "speaker_label": "BA",
+            "text": "Annual leave must have remaining balance greater than zero before submission.",
+            "start_ms": 10500,
+            "end_ms": 16000
+          }
+        ],
+        "screenshots": []
+      }
+    ]
+  }
+]
