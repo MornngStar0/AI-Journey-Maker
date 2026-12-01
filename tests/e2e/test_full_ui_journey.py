@@ -112,31 +112,37 @@ def test_full_ui_user_journey():
                 page.goto("http://localhost:3100/", wait_until="networkidle")
                 page.screenshot(path=str(ARTIFACTS_DIR / "01-landing.png"))
 
-                # 2. Register & Create Organization
+                # 2. Register & Create Organization -> redirects straight to Create Project onboarding
                 page.goto("http://localhost:3100/register", wait_until="networkidle")
                 page.fill('input[placeholder="Priya Sharma"]', "Aarav QA Lead")
                 page.fill('input[placeholder="priya@acme.com"]', "aarav.e2e@example.com")
                 page.fill('input[placeholder="Minimum 8 characters"]', "StrongPassword!123")
                 page.fill('input[placeholder="Acme QA Engineering"]', "E2E QA Labs")
                 page.click('button[type="submit"]')
-                page.wait_for_url("**/app", timeout=15000)
+                page.wait_for_url("**/app/projects**", timeout=15000)
+
+                # Verify Dashboard Quick Start banner
+                page.goto("http://localhost:3100/app", wait_until="networkidle")
                 page.wait_for_selector("text=Welcome back, Aarav QA Lead")
-                page.wait_for_load_state("networkidle")
+                page.wait_for_selector("text=Create your first project to start capturing in 1 click")
                 page.screenshot(path=str(ARTIFACTS_DIR / "02-dashboard.png"))
 
-                # 3. Create Project
+                # 3. Create Project with Default App URL -> auto-redirects to Capture Center Step 2
                 page.goto("http://localhost:3100/app/projects", wait_until="networkidle")
                 page.fill('input[placeholder*="Application name"]', "Billing Portal")
+                page.fill('input[placeholder*="Default App URL"]', "https://billing.example.com")
                 page.fill('input[placeholder*="Description"]', "Invoice & Subscription App")
                 page.click('button:has-text("Create Project")')
-                page.wait_for_selector("text=Billing Portal")
+                page.wait_for_url("**/app/capture**", timeout=15000)
+                page.wait_for_selector("text=Quick Capture Launch", timeout=15000)
+                page.wait_for_selector("text=Billing Portal Journey", timeout=15000)
                 page.screenshot(path=str(ARTIFACTS_DIR / "03-projects.png"))
 
-                # 4. Capture Center: Create Session, Record Event, Upload Transcript, Run Processing
-                page.goto("http://localhost:3100/app/capture", wait_until="networkidle")
+                # 4. Expand Manual Capture, Create Session, Record Event, Upload Transcript, Run Processing
+                page.click('button:has-text("Show Manual Capture")')
                 page.fill('input[placeholder*="Session title"]', "Invoice Creation Walkthrough")
                 page.click('button:has-text("Create Session")')
-                page.wait_for_selector("text=2. Active Session & Capture Sources")
+                page.wait_for_selector("text=Invoice Creation Walkthrough")
                 page.click('button:has-text("Record Event")')
                 page.wait_for_selector("text=Events: 1")
                 page.fill(

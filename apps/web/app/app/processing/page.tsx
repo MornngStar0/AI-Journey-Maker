@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, RotateCcw, XCircle } from "lucide-react";
+import { Activity, ArrowRight, RotateCcw, XCircle } from "lucide-react";
 import { useApp } from "@/components/providers";
 import { Button, Card, EmptyState, ErrorBanner, StatusBadge } from "@/components/ui/primitives";
 import { apiFetch } from "@/lib/api";
@@ -85,7 +86,29 @@ export default function ProcessingCenterPage() {
                 </div>
                 <p className="mt-0.5 font-mono text-xs text-muted">Session: {job.session_id}</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {(() => {
+                  const summary = job.stage_states?.ai_workflow_extraction as
+                    | { summary?: { workflow_id?: string } }
+                    | undefined;
+                  const wfId = summary?.summary?.workflow_id;
+                  if (job.status === "completed" && wfId) {
+                    return (
+                      <>
+                        <Link href={`/app/workflows/${wfId}/builder`}>
+                          <Button size="sm">
+                            Open Journey &amp; Bug Notes
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                        <Link href={`/app/workflows/${wfId}/viewer`}>
+                          <Button size="sm" variant="outline">QA Viewer</Button>
+                        </Link>
+                      </>
+                    );
+                  }
+                  return null;
+                })()}
                 {(job.status === "failed" || job.status === "cancelled") && (
                   <Button size="sm" variant="outline" onClick={() => retryJob.mutate(job.id)}>
                     <RotateCcw className="h-3.5 w-3.5" />

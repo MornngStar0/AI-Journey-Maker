@@ -89,13 +89,15 @@ def create_project(
     )
     db.add(proj)
     db.flush()
-    # Provision default QA environment for smooth onboarding
+    # Provision default QA environment (including optional launch URL) for smooth onboarding
+    base_url = payload.base_url.strip() if payload.base_url and payload.base_url.strip() else None
     db.add(
         ApplicationEnvironment(
             organization_id=ctx.organization_id,
             project_id=proj.id,
             name="QA",
             env_type="qa",
+            base_url=base_url,
         )
     )
     record_audit_log(

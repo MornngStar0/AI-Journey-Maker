@@ -1,4 +1,5 @@
 import { createChromeStorageAdapter, DurableEventQueue } from "../storage/queue";
+import { startCaptureSession, stopCaptureSession } from "../storage/captureClient";
 import type { CaptureEventEnvelope } from "../shared/protocol";
 
 const queue = new DurableEventQueue(createChromeStorageAdapter());
@@ -16,16 +17,17 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
 async function maybeCaptureScreenshot(event: CaptureEventEnvelope): Promise<void> {
   const state = await queue.getState();
-  if (!state.active || !state.captureScreenshots || !state.accessToken) return;
+  if (!state.active || !state.captureScreenshots) return;
   if (!["click", "form_submit", "navigation"].includes(event.event_type)) return;
 
   try {
     const dataUrl = await chrome.tabs.captureVisibleTab({ format: "png" });
     await fetch(`${state.apiBaseUrl}/sessions/${state.sessionId}/screenshots`, {
       method: "POST",
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${state.accessToken}`,
+        ...(state.accessToken ? { Authorization: `Bearer ${state.accessToken}` } : {}),
         ...(state.organizationId ? { "X-Organization-Id": state.organizationId } : {}),
       },
       body: JSON.stringify({
@@ -41,6 +43,37 @@ async function maybeCaptureScreenshot(event: CaptureEventEnvelope): Promise<void
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "AJM_SYNC_CONTEXT" && message.context) {
+    (async () => {
+      const prev = await queue.getState();
+      const ctx = message.context as Partial<{
+        apiBaseUrl: string;
+        accessToken: string;
+        organizationId: string;
+        sessionId: string;
+      }>;
+      await queue.setState({
+        ...prev,
+        apiBaseUrl: (ctx.apiBaseUrl || prev.apiBaseUrl).trim().replace(/\/$/, ""),
+        accessToken: ctx.accessToken !== undefined ? ctx.accessToken : prev.accessToken,
+        organizationId: ctx.organizationId !== undefined ? ctx.organizationId : prev.organizationId,
+        sessionId: ctx.sessionId !== undefined ? ctx.sessionId : prev.sessionId,
+      });
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  if (message?.type === "AJM_START_CAPTURE") {
+    startCaptureSession(queue, message.payload || {}).then((res) => sendResponse(res));
+    return true;
+  }
+
+  if (message?.type === "AJM_STOP_CAPTURE") {
+    stopCaptureSession(queue).then((res) => sendResponse(res));
+    return true;
+  }
+
   if (message?.type === "AJM_RECORD_EVENT" && message.event) {
     (async () => {
       const state = await queue.getState();

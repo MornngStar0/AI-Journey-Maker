@@ -32,6 +32,14 @@ function showRecordingIndicator(active: boolean): void {
   document.documentElement.appendChild(badge);
 }
 
+function isExtensionContextValid(): boolean {
+  try {
+    return typeof chrome !== "undefined" && Boolean(chrome.runtime?.id);
+  } catch {
+    return false;
+  }
+}
+
 async function emitToBackground(payload: {
   eventType: "click" | "input" | "form_submit" | "navigation" | "selection";
   element?: { label: string | null; role: string | null; accessible_name: string | null; tag_name: string };
@@ -41,42 +49,141 @@ async function emitToBackground(payload: {
   redactionRules?: string[];
   extraPayload?: Record<string, unknown>;
 }): Promise<void> {
-  const res = await chrome.storage.local.get(["ajm_session_state"]);
-  const state = res.ajm_session_state as ExtensionSessionState | undefined;
-  if (!state || !state.active) return;
-  if (isDomainExcluded(window.location.href, state.excludedDomains || [])) return;
+  if (!isExtensionContextValid()) {
+    showRecordingIndicator(false);
+    return;
+  }
+  try {
+    const res = await chrome.storage.local.get(["ajm_session_state"]);
+    const state = res.ajm_session_state as ExtensionSessionState | undefined;
+    if (!state || !state.active) return;
+    if (isDomainExcluded(window.location.href, state.excludedDomains || [])) return;
 
-  chrome.runtime.sendMessage({
-    type: "AJM_RECORD_EVENT",
-    event: buildCaptureEvent({
-      state,
-      eventType: payload.eventType,
-      sequenceNumber: state.nextSequence,
-      pageUrl: window.location.href,
-      pageTitle: document.title,
-      element: payload.element ?? null,
-      actionType: payload.actionType,
-      actionDescription: payload.actionDescription,
-      redactionApplied: payload.redactionApplied ?? true,
-      redactionRules: payload.redactionRules ?? ["standard_pii_check"],
-      payload: payload.extraPayload ?? {},
-    }),
-  });
+    await chrome.runtime.sendMessage({
+      type: "AJM_RECORD_EVENT",
+      event: buildCaptureEvent({
+        state,
+        eventType: payload.eventType,
+        sequenceNumber: state.nextSequence,
+        pageUrl: window.location.href,
+        pageTitle: document.title,
+        element: payload.element ?? null,
+        actionType: payload.actionType,
+        actionDescription: payload.actionDescription,
+        redactionApplied: payload.redactionApplied ?? true,
+        redactionRules: payload.redactionRules ?? ["standard_pii_check"],
+        payload: payload.extraPayload ?? {},
+      }),
+    });
+  } catch {
+    // Extension was reloaded or context invalidated while tab stayed open; stop gracefully until page reload.
+    showRecordingIndicator(false);
+  }
 }
 
-chrome.storage.local.get(["ajm_session_state"]).then((res) => {
-  const state = res.ajm_session_state as ExtensionSessionState | undefined;
-  const active = Boolean(state?.active && !isDomainExcluded(window.location.href, state.excludedDomains || []));
-  showRecordingIndicator(active);
-});
-
-chrome.storage.onChanged.addListener((changes) => {
-  if (changes.ajm_session_state) {
-    const state = changes.ajm_session_state.newValue as ExtensionSessionState | undefined;
-    const active = Boolean(state?.active && !isDomainExcluded(window.location.href, state.excludedDomains || []));
-    showRecordingIndicator(active);
+if (isExtensionContextValid()) {
+  // Auto-sync auth/org/session context when user is on AI Journey Maker Web App
+  try {
+    const token = window.localStorage.getItem("ajm_access_token");
+    const orgId = window.localStorage.getItem("ajm_active_org_id");
+    const sessionId = window.localStorage.getItem("ajm_active_session_id");
+    const apiBaseUrl = window.localStorage.getItem("ajm_api_base_url");
+    if (token) {
+      window.postMessage({ source: "ajm-extension", type: "AJM_EXTENSION_PONG", version: "1.0.0" }, window.location.origin);
+      void chrome.runtime.sendMessage({
+        type: "AJM_SYNC_CONTEXT",
+        context: {
+          accessToken: token,
+          organizationId: orgId || "",
+          ...(sessionId ? { sessionId } : {}),
+          ...(apiBaseUrl ? { apiBaseUrl } : {}),
+        },
+      });
+    }
+  } catch {
+    // Restricted storage contexts are safe to ignore
   }
-});
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    if (!isExtensionContextValid()) return;
+    const msg = event.data as { source?: string; type?: string; payload?: Record<string, unknown> } | null;
+    if (!msg || msg.source !== "ajm-web-app") return;
+
+    // Require matching token on this origin so arbitrary scripts cannot spoof capture targets
+    const pageToken = window.localStorage.getItem("ajm_access_token");
+    if (msg.type === "AJM_WEB_PING") {
+      window.postMessage({ source: "ajm-extension", type: "AJM_EXTENSION_PONG", version: "1.0.0" }, window.location.origin);
+      return;
+    }
+    if (!pageToken) return;
+
+    if (msg.type === "AJM_WEB_SYNC_CONTEXT" && msg.payload) {
+      void chrome.runtime.sendMessage({
+        type: "AJM_SYNC_CONTEXT",
+        context: {
+          apiBaseUrl: typeof msg.payload.apiBaseUrl === "string" ? msg.payload.apiBaseUrl : undefined,
+          accessToken: pageToken,
+          organizationId:
+            typeof msg.payload.organizationId === "string"
+              ? msg.payload.organizationId
+              : window.localStorage.getItem("ajm_active_org_id") || "",
+          sessionId: typeof msg.payload.sessionId === "string" ? msg.payload.sessionId : undefined,
+        },
+      });
+    } else if (msg.type === "AJM_WEB_START_CAPTURE" && msg.payload) {
+      chrome.runtime.sendMessage(
+        {
+          type: "AJM_START_CAPTURE",
+          payload: {
+            ...msg.payload,
+            accessToken: pageToken,
+            organizationId:
+              typeof msg.payload.organizationId === "string"
+                ? msg.payload.organizationId
+                : window.localStorage.getItem("ajm_active_org_id") || "",
+          },
+        },
+        (resp) => {
+          window.postMessage(
+            { source: "ajm-extension", type: "AJM_EXTENSION_STARTED", result: resp },
+            window.location.origin
+          );
+        }
+      );
+    } else if (msg.type === "AJM_WEB_STOP_CAPTURE") {
+      chrome.runtime.sendMessage({ type: "AJM_STOP_CAPTURE" }, (resp) => {
+        window.postMessage(
+          { source: "ajm-extension", type: "AJM_EXTENSION_STOPPED", result: resp },
+          window.location.origin
+        );
+      });
+    }
+  });
+
+  chrome.storage.local
+    .get(["ajm_session_state"])
+    .then((res) => {
+      const state = res.ajm_session_state as ExtensionSessionState | undefined;
+      const active = Boolean(state?.active && !isDomainExcluded(window.location.href, state.excludedDomains || []));
+      showRecordingIndicator(active);
+    })
+    .catch(() => {
+      showRecordingIndicator(false);
+    });
+
+  chrome.storage.onChanged.addListener((changes) => {
+    if (!isExtensionContextValid()) {
+      showRecordingIndicator(false);
+      return;
+    }
+    if (changes.ajm_session_state) {
+      const state = changes.ajm_session_state.newValue as ExtensionSessionState | undefined;
+      const active = Boolean(state?.active && !isDomainExcluded(window.location.href, state.excludedDomains || []));
+      showRecordingIndicator(active);
+    }
+  });
+}
 
 document.addEventListener(
   "click",

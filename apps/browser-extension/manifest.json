@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "description": "Capture user-authorized application workflows, accessible UI labels, and screenshots for AI Journey Maker.",
   "permissions": ["activeTab", "storage", "alarms", "tabs", "scripting"],
-  "host_permissions": ["http://localhost:8000/*", "https://*/*"],
+  "host_permissions": ["http://localhost:8000/*", "http://127.0.0.1:8000/*", "http://*/*", "https://*/*"],
   "action": {
-    "default_popup": "popup.html",
+    "default_popup": "dist/popup.html",
     "default_title": "AI Journey Maker Capture"
   },
   "background": {

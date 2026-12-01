@@ -69,8 +69,8 @@ export class DurableEventQueue {
     if (queue.length === 0) {
       return { sent: 0, remaining: 0 };
     }
-    if (!state.apiBaseUrl || !state.accessToken || !state.sessionId) {
-      return { sent: 0, remaining: queue.length, error: "Missing API credentials or session configuration." };
+    if (!state.apiBaseUrl || !state.sessionId) {
+      return { sent: 0, remaining: queue.length, error: "Capture Session ID is required." };
     }
 
     const batch = queue.slice(0, batchSize);
@@ -80,9 +80,10 @@ export class DurableEventQueue {
     try {
       const resp = await fetcher(`${state.apiBaseUrl}/sessions/${targetSession}/events/batch`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${state.accessToken}`,
+          ...(state.accessToken ? { Authorization: `Bearer ${state.accessToken}` } : {}),
           ...(state.organizationId ? { "X-Organization-Id": state.organizationId } : {}),
         },
         body: JSON.stringify({ events: sessionBatch }),

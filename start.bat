@@ -31,7 +31,15 @@ if not exist "%ROOT_DIR%\apps\web\node_modules" (
 
 if not exist "%ROOT_DIR%\local_storage" mkdir "%ROOT_DIR%\local_storage"
 
-REM Local development defaults (override by creating a .env file)
+echo [0/3] Clearing any previous listeners on ports 8000 and 3000...
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":8000 " ^| findstr "LISTENING"') do (
+    taskkill /F /PID %%a >nul 2>&1
+)
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":3000 " ^| findstr "LISTENING"') do (
+    taskkill /F /PID %%a >nul 2>&1
+)
+
+REM Local development defaults (override by setting environment variables before running)
 if "%DATABASE_URL%"=="" set "DATABASE_URL=sqlite:///%ROOT_DIR:\=/%/services/api/local_dev.sqlite"
 if "%STORAGE_BACKEND%"=="" set "STORAGE_BACKEND=local"
 if "%LOCAL_STORAGE_PATH%"=="" set "LOCAL_STORAGE_PATH=%ROOT_DIR%\local_storage"

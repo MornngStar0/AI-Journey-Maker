@@ -17,6 +17,11 @@ EXPECTATION_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 
+ISSUE_BUG_CUE_RE = re.compile(
+    r"\b(bug|error|issue|fail(?:ed|s|ing)?|broken|crash(?:es|ed)?|not working|wrong|missing|slow|problem|defect|timeout|401|404|500)\b",
+    re.IGNORECASE,
+)
+
 
 def sanitize_untrusted_text(text: str) -> str:
     """Neutralizes embedded prompt-injection directives in captured evidence."""
@@ -93,6 +98,7 @@ class LocalDevAIProvider:
             actor = "User"
             explicit_expectations: list[str] = []
             explicit_rules: list[str] = []
+            detected_issues: list[str] = []
             for t in transcripts:
                 clean_t = sanitize_untrusted_text(t.get("text", ""))
                 if t.get("speaker_label") and t["speaker_label"] != "Speaker":
@@ -101,6 +107,9 @@ class LocalDevAIProvider:
                     explicit_expectations.append(clean_t)
                     if "rule" in clean_t.lower() or "must" in clean_t.lower():
                         explicit_rules.append(clean_t)
+                if ISSUE_BUG_CUE_RE.search(clean_t):
+                    detected_issues.append(f"QA Bug / Issue Note: {clean_t}")
+                    gaps.append(f"Issue noted around {int(window.get('window_start_ms', 0) / 1000)}s: {clean_t}")
 
             if events:
                 for ev in events:
@@ -177,12 +186,22 @@ class LocalDevAIProvider:
                     seq += 1
             elif transcripts or screenshots:
                 step_key = f"step_{seq:03d}"
+                win_sec = int(window.get("window_start_ms", 0) / 1000)
+                shot_summary = sanitize_untrusted_text(
+                    (screenshots[0].get("ocr_text") or screenshots[0].get("summary") or f"Screen snapshot captured at {win_sec}s")
+                    if screenshots
+                    else ""
+                )
                 summary_txt = sanitize_untrusted_text(
-                    transcripts[0]["text"] if transcripts else (screenshots[0].get("ocr_text") or "Observed screen state")
+                    " ".join(t["text"] for t in transcripts if t.get("text"))
+                    if transcripts
+                    else (shot_summary or f"Meeting screen snapshot @ {win_sec}s")
                 )
                 ev_refs = [f"transcript:{t['id']}" for t in transcripts] + [f"screenshot:{s['id']}" for s in screenshots]
                 expected = explicit_expectations[0] if explicit_expectations else None
-                unknowns = ["No direct UI interaction event captured in this time window"]
+                unknowns = list(detected_issues)
+                if not events:
+                    unknowns.append("No direct DOM click event captured in this window (recorded from meeting/screen stream)")
                 if expected is None:
                     unknowns.append("Expected result not explicitly stated")
                 steps.append(
@@ -190,11 +209,11 @@ class LocalDevAIProvider:
                         "step_key": step_key,
                         "sequence_number": seq,
                         "node_type": "system_result" if screenshots else "unknown",
-                        "title": summary_txt[:100],
+                        "title": (f"Meeting Snapshot @ {win_sec}s" if not transcripts and screenshots else summary_txt[:100]),
                         "actor": actor,
                         "module": detected_module,
                         "action": summary_txt[:500],
-                        "observed_result": sanitize_untrusted_text(screenshots[0].get("ocr_text")) if screenshots else None,
+                        "observed_result": shot_summary[:500] if screenshots else summary_txt[:300],
                         "expected_result": expected,
                         "business_rules": explicit_rules[:3],
                         "preconditions": [],
@@ -202,8 +221,8 @@ class LocalDevAIProvider:
                         "branch_conditions": [],
                         "evidence_refs": ev_refs,
                         "unknowns": unknowns,
-                        "confidence": 0.65,
-                        "review_status": "uncertain",
+                        "confidence": 0.72 if (screenshots and transcripts) else 0.65,
+                        "review_status": "uncertain" if detected_issues else "needs_review",
                     }
                 )
                 edges.append(

@@ -143,3 +143,25 @@ def test_multi_format_exports_session_bundle_and_client_downloads(client):
     assert ext_dl.headers["content-type"] == "application/zip"
     with zipfile.ZipFile(io.BytesIO(ext_dl.content)) as zf:
         assert "manifest.json" in zf.namelist()
+        manifest = json.loads(zf.read("manifest.json"))
+        assert manifest["action"]["default_popup"] == "dist/popup.html"
+
+    # Extension-context endpoint resolves org from session_id alone & isolates cross-org users
+    ctx_ok = client.get(f"/api/v1/sessions/{session_id}/extension-context", headers={"Authorization": f"Bearer {token}"})
+    assert ctx_ok.status_code == 200
+    assert ctx_ok.json()["organization_id"] == org_id
+
+    other = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "other_org@example.com",
+            "password": "StrongPassword!123",
+            "full_name": "Other User",
+            "organization_name": "Other Org",
+        },
+    ).json()
+    ctx_forbidden = client.get(
+        f"/api/v1/sessions/{session_id}/extension-context",
+        headers={"Authorization": f"Bearer {other['access_token']}"},
+    )
+    assert ctx_forbidden.status_code == 403

@@ -38,7 +38,7 @@ export default function RegisterPage() {
         { method: "POST", body: JSON.stringify(values), skipAuth: true }
       );
       setSessionTokens(res.access_token, res.refresh_token, res.user);
-      router.push("/app");
+      router.push("/app/projects?onboarding=1");
     } catch (err) {
       setServerError(err instanceof ApiError ? err.message : "Registration failed");
     }

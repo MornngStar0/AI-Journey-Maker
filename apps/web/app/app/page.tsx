@@ -63,6 +63,28 @@ export default function DashboardPage() {
 
       {error && <ErrorBanner message="Could not load dashboard metrics." />}
 
+      {!isLoading && data && data.counts.projects === 0 && (
+        <Card className="border-indigo-500/30 bg-indigo-500/5 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                Quick Start Setup
+              </div>
+              <h2 className="mt-1 text-base font-semibold">Create your first project to start capturing in 1 click</h2>
+              <p className="mt-1 text-xs text-muted">
+                Add your application name and default page URL — we will automatically create a capture session and connect your browser extension.
+              </p>
+            </div>
+            <Link href="/app/projects?onboarding=1">
+              <Button size="sm">
+                <Plus className="h-4 w-4" />
+                Create Your First Project
+              </Button>
+            </Link>
+          </div>
+        </Card>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {statCards.map((c) => {
           const Icon = c.icon;

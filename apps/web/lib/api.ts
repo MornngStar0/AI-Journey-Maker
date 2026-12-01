@@ -4,6 +4,8 @@ export const API_BASE_URL =
 const TOKEN_KEY = "ajm_access_token";
 const REFRESH_KEY = "ajm_refresh_token";
 const ORG_KEY = "ajm_active_org_id";
+const SESSION_KEY = "ajm_active_session_id";
+const API_URL_KEY = "ajm_api_base_url";
 
 export function getStoredToken(): string | null {
   if (typeof window === "undefined" || !window.localStorage?.getItem) return null;
@@ -24,6 +26,7 @@ export function setAuthStorage(accessToken: string, refreshToken: string, orgId?
   if (typeof window === "undefined") return;
   localStorage.setItem(TOKEN_KEY, accessToken);
   localStorage.setItem(REFRESH_KEY, refreshToken);
+  localStorage.setItem(API_URL_KEY, API_BASE_URL);
   if (orgId) {
     localStorage.setItem(ORG_KEY, orgId);
   }
@@ -32,6 +35,17 @@ export function setAuthStorage(accessToken: string, refreshToken: string, orgId?
 export function setActiveOrgStorage(orgId: string): void {
   if (typeof window === "undefined") return;
   localStorage.setItem(ORG_KEY, orgId);
+  localStorage.setItem(API_URL_KEY, API_BASE_URL);
+}
+
+export function setActiveSessionStorage(sessionId: string | null): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(API_URL_KEY, API_BASE_URL);
+  if (sessionId) {
+    localStorage.setItem(SESSION_KEY, sessionId);
+  } else {
+    localStorage.removeItem(SESSION_KEY);
+  }
 }
 
 export function clearAuthStorage(): void {
@@ -39,6 +53,7 @@ export function clearAuthStorage(): void {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(REFRESH_KEY);
   localStorage.removeItem(ORG_KEY);
+  localStorage.removeItem(SESSION_KEY);
 }
 
 export class ApiError extends Error {
@@ -49,6 +64,42 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+}
+
+let activeRefreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessTokenOnce(): Promise<string | null> {
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
+  }
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken) {
+    return null;
+  }
+
+  activeRefreshPromise = (async () => {
+    try {
+      const refreshResp = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        credentials: "include",
+      });
+      if (!refreshResp.ok) {
+        clearAuthStorage();
+        return null;
+      }
+      const refData = await refreshResp.json();
+      setAuthStorage(refData.access_token, refData.refresh_token);
+      return refData.access_token as string;
+    } catch {
+      return null;
+    } finally {
+      activeRefreshPromise = null;
+    }
+  })();
+
+  return activeRefreshPromise;
 }
 
 export async function apiFetch<T>(
@@ -73,23 +124,16 @@ export async function apiFetch<T>(
   });
 
   if (resp.status === 401 && !skipAuth && getStoredRefreshToken()) {
-    const refreshResp = await fetch(`${API_BASE_URL}/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: getStoredRefreshToken() }),
-      credentials: "include",
-    });
-    if (refreshResp.ok) {
-      const refData = await refreshResp.json();
-      setAuthStorage(refData.access_token, refData.refresh_token);
-      mergedHeaders.Authorization = `Bearer ${refData.access_token}`;
+    const latestToken = getStoredToken();
+    const newAccessToken =
+      latestToken && token && latestToken !== token ? latestToken : await refreshAccessTokenOnce();
+    if (newAccessToken) {
+      mergedHeaders.Authorization = `Bearer ${newAccessToken}`;
       resp = await fetch(`${API_BASE_URL}${path}`, {
         ...rest,
         headers: mergedHeaders,
         credentials: "include",
       });
-    } else {
-      clearAuthStorage();
     }
   }
 

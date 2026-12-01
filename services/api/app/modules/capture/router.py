@@ -10,8 +10,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.database import get_db, utcnow
+from app.core.database import get_db, set_rls_org_context, utcnow
 from app.core.exceptions import AppError
+from app.models.identity import Membership, User
 from app.models.capture import (
     ApplicationEnvironment,
     CaptureEvent,
@@ -23,7 +24,7 @@ from app.models.capture import (
     TranscriptSegment,
 )
 from app.modules.audit.service import record_audit_log
-from app.modules.auth.dependencies import OrgContext, get_org_context, require_org_role
+from app.modules.auth.dependencies import OrgContext, get_current_user, get_org_context, require_org_role
 from app.modules.capture.schemas import (
     PLATFORM_CAPABILITIES,
     CaptureEventBatchRequest,
@@ -214,6 +215,34 @@ def update_session(
     db.commit()
     db.refresh(sess)
     return _to_session_read(db, sess)
+
+
+@router.get("/{session_id}/extension-context")
+def get_session_extension_context(
+    session_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Resolve organization context for an authenticated extension given only a session_id."""
+    set_rls_org_context(db, None, bypass=True)
+    sess = db.execute(select(CaptureSession).where(CaptureSession.id == session_id)).scalar_one_or_none()
+    if not sess:
+        raise AppError("NOT_FOUND", "Capture session not found.", status.HTTP_404_NOT_FOUND)
+    membership = db.execute(
+        select(Membership).where(
+            Membership.organization_id == sess.organization_id,
+            Membership.user_id == user.id,
+            Membership.status == "active",
+        )
+    ).scalar_one_or_none()
+    if not membership:
+        raise AppError("FORBIDDEN_ORGANIZATION", "You do not have access to this session.", status.HTTP_403_FORBIDDEN)
+    return {
+        "session_id": str(sess.id),
+        "organization_id": str(sess.organization_id),
+        "title": sess.title,
+        "status": sess.status,
+    }
 
 
 @router.post("/{session_id}/sources", response_model=CaptureSourceRead, status_code=status.HTTP_201_CREATED)
